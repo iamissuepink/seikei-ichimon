@@ -116,6 +116,12 @@ h1 small{display:block;font-size:15px;font-weight:500;color:var(--mute);letter-s
 .rv-more{margin-top:12px}
 .lec .btn.sub{background:var(--accent);color:var(--bg)}
 .side .btn.ghost2{background:transparent;color:var(--accent);border-color:var(--accent)}
+
+.ck{font:600 13px/1.2 "Zen Kaku Gothic New",sans-serif;background:transparent;color:var(--chalk);border:1.5px solid rgba(243,241,234,.45);border-radius:999px;padding:6px 14px;min-height:36px;cursor:pointer}
+.ck[aria-pressed=true]{color:var(--yellow);border-color:var(--yellow);background:rgba(244,211,94,.12)}
+.ck.sm{min-height:30px;padding:3px 10px;margin-left:8px;font-size:12px}
+.ckrow{display:flex;justify-content:flex-end;margin-top:8px}
+.rv-meta{align-items:center}
 </style>
 </head>
 <body>
@@ -182,11 +188,23 @@ const LECS = ["民主政治","政治体制と憲法","日本の憲法","基本�
 const MODES = [["both","すべて"],["qa","一問一答"],["fb","穴埋め"],["mc","4択"]];
 const kind = d => d.c ? "mc" : d.b ? "fb" : "qa";
 const KN = {qa: "一問一答", fb: "穴埋め", mc: "4択"};
-const SCOPES = [["all","すべて"],["new","未回答のみ"],["weak","間違えた問題"]];
+const SCOPES = [["all","すべて"],["new","未回答のみ"],["weak","間違えた問題"],["chk","☆チェックした問題"]];
 const ORDERS = [["rand","ランダム"],["seq","順番どおり"]];
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const LS = "seikei-ichimon-v1";
+const LSC = "seikei-check-v1";
+let chk = new Set(); try { chk = new Set(JSON.parse(localStorage.getItem(LSC) || "[]")); } catch (e) {}
+function chkBtn(id, cls) { const on = chk.has(id); return `<button class="ck ${cls || ""}" data-ck="${id}" aria-pressed="${on}">${on ? "★ チェック済み" : "☆ チェック"}</button>`; }
+document.addEventListener("click", e => {
+  const b = e.target.closest && e.target.closest("[data-ck]"); if (!b) return;
+  const id = b.dataset.ck; chk.has(id) ? chk.delete(id) : chk.add(id);
+  try { localStorage.setItem(LSC, JSON.stringify([...chk])); } catch (err) {}
+  b.setAttribute("aria-pressed", chk.has(id)); b.textContent = chk.has(id) ? "★ チェック済み" : "☆ チェック";
+  $("poolInfo").textContent = `この設定で ${pool().length} 問`;
+  renderReview();
+});
+
 
 let rec = {};      // id -> {c:正解数, w:不正解数, l:最後 1/0}
 let cfg = {lecs: LECS.map((_, i) => i + 1), mode: "both", scope: "all", order: "rand"};
@@ -212,7 +230,7 @@ function save() { persistLocal(); persistCloud(); renderReview(); }
 function pool() {
   return DATA.filter(d => cfg.lecs.includes(d.l))
     .filter(d => cfg.mode === "both" || cfg.mode === kind(d))
-    .filter(d => cfg.scope === "all" || (cfg.scope === "new" ? !rec[d.id] : rec[d.id] && rec[d.id].l === 0));
+    .filter(d => cfg.scope === "all" || (cfg.scope === "chk" ? chk.has(d.id) : cfg.scope === "new" ? !rec[d.id] : rec[d.id] && rec[d.id].l === 0));
 }
 function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
 function build() {
@@ -262,7 +280,7 @@ function renderBoard() {
       ? '<button class="btn o" id="ok">○ 正解だった</button><button class="btn x" id="ng">× 間違えた</button>'
       : '<button class="btn" id="show">答えを見る</button><button class="btn ghost" id="skip">とばす</button>'}</div>`;
   }
-  b.innerHTML = `<div class="bmeta"><span><span class="tag">第${d.l}講 ${esc(LECS[d.l - 1])}</span> <span class="tag">${KN[kind(d)]}</span></span><span>${pos + 1} / ${deck.length}　${hist}</span></div>
+  b.innerHTML = `<div class="bmeta"><span><span class="tag">第${d.l}講 ${esc(LECS[d.l - 1])}</span> <span class="tag">${KN[kind(d)]}</span></span><span>${pos + 1} / ${deck.length}　${hist}</span></div><div class="ckrow">${chkBtn(d.id)}</div>
     <p class="q">${qHtml}</p>${body}
     <div class="bar"><i style="width:${(pos / deck.length * 100).toFixed(1)}%"></i></div>
     <div class="keys">キーボード：スペースで答え・次へ　○はO／×はX　4択は1〜4</div>`;
@@ -337,18 +355,18 @@ function resetBox() { $("resetBox").innerHTML = '<button class="linkbtn" id="res
 
 let rvSort = "lec", rvWhich = "ever", rvAll = true;
 function renderReview() {
-  const items = DATA.filter(d => rec[d.id] && (rvWhich === "ever" ? rec[d.id].w > 0 : rec[d.id].l === 0) && (rvAll || (cfg.lecs.includes(d.l) && (cfg.mode === "both" || cfg.mode === kind(d)))));
-  items.sort((a, b) => rvSort === "many" ? rec[b.id].w - rec[a.id].w || a.l - b.l : a.l - b.l);
+  const items = DATA.filter(d => (rvWhich === "chk" ? chk.has(d.id) : rec[d.id] && (rvWhich === "ever" ? rec[d.id].w > 0 : rec[d.id].l === 0)) && (rvAll || (cfg.lecs.includes(d.l) && (cfg.mode === "both" || cfg.mode === kind(d)))));
+  items.sort((a, b) => rvSort === "many" ? (rec[b.id] || {w: 0}).w - (rec[a.id] || {w: 0}).w || a.l - b.l : a.l - b.l);
   $("rvCount").textContent = items.length + "問";
-  const grp = [["w:ever", "一度でも間違えた", rvWhich === "ever"], ["w:last", "最後に間違えたものだけ", rvWhich === "last"], ["a:1", "全分野", rvAll], ["a:0", "出題の設定で絞る", !rvAll], ["s:lec", "講の順", rvSort === "lec"], ["s:many", "間違えた回数が多い順", rvSort === "many"]];
-  $("rvSort").innerHTML = grp.map(([v, t, on], i) => `${i && i % 2 === 0 ? '<span style="flex-basis:100%;height:0"></span>' : ""}<button class="chip" data-v="${v}" aria-pressed="${on}">${t}</button>`).join("");
+  const grp = [["w:ever", "一度でも間違えた", rvWhich === "ever"], ["w:last", "最後に間違えたものだけ", rvWhich === "last"], ["w:chk", "☆チェックした問題", rvWhich === "chk"], ["a:1", "全分野", rvAll], ["a:0", "出題の設定で絞る", !rvAll], ["s:lec", "講の順", rvSort === "lec"], ["s:many", "間違えた回数が多い順", rvSort === "many"]];
+  $("rvSort").innerHTML = grp.map(([v, t, on], i) => `${i && v[0] !== grp[i - 1][0][0] ? '<span style="flex-basis:100%;height:0"></span>' : ""}<button class="chip" data-v="${v}" aria-pressed="${on}">${t}</button>`).join("");
   $("rvSort").querySelectorAll(".chip").forEach(c => c.onclick = () => { const [k, v] = c.dataset.v.split(":"); if (k === "w") rvWhich = v; else if (k === "a") rvAll = v === "1"; else rvSort = v; renderReview(); });
-  if (!items.length) { $("rvList").innerHTML = `<li class="small">${Object.keys(rec).length ? "間違えた問題はありません。" : "まだ問題を解いていません。解いて間違えた問題がここに並びます。"}</li>`; $("rvMore").innerHTML = ""; return; }
+  if (!items.length) { $("rvList").innerHTML = `<li class="small">${rvWhich === "chk" ? "チェックした問題はありません。問題の「☆ チェック」を押すとここに並びます。" : Object.keys(rec).length ? "間違えた問題はありません。" : "まだ問題を解いていません。解いて間違えた問題がここに並びます。"}</li>`; $("rvMore").innerHTML = ""; return; }
   $("rvList").innerHTML = items.map(d => {
-    const r = rec[d.id];
+    const r = rec[d.id] || {c: 0, w: 0};
     const q = d.b ? esc(d.q).replace(/\{\{(.+?)\}\}/g, (m, a) => `<span class="blank on">${a}</span>`) : esc(d.q);
     const a = d.c ? "①②③④"[d.k] + " " + esc(d.c[d.k]) : d.b ? "" : esc(d.a);
-    return `<li class="rv-item"><div class="rv-meta"><span>第${d.l}講 ${esc(LECS[d.l - 1])}・${KN[kind(d)]}</span><span>○${r.c} ×${r.w}</span></div><p class="rv-q">${q}</p>${a ? `<p class="rv-a">${a}</p>` : ""}${d.e ? `<p class="ex"><b>解説</b>${esc(d.e)}</p>` : ""}</li>`;
+    return `<li class="rv-item"><div class="rv-meta"><span>第${d.l}講 ${esc(LECS[d.l - 1])}・${KN[kind(d)]}</span><span>○${r.c} ×${r.w}${chkBtn(d.id, "sm")}</span></div><p class="rv-q">${q}</p>${a ? `<p class="rv-a">${a}</p>` : ""}${d.e ? `<p class="ex"><b>解説</b>${esc(d.e)}</p>` : ""}</li>`;
   }).join("");
   $("rvMore").innerHTML = "";
 }
