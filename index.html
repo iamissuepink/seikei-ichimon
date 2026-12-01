@@ -188,7 +188,7 @@ const LECS = ["民主政治","政治体制と憲法","日本の憲法","基本�
 const MODES = [["both","すべて"],["qa","一問一答"],["fb","穴埋め"],["mc","4択"]];
 const kind = d => d.c ? "mc" : d.b ? "fb" : "qa";
 const KN = {qa: "一問一答", fb: "穴埋め", mc: "4択"};
-const SCOPES = [["all","すべて"],["new","未回答のみ"],["weak","間違えた問題"],["chk","☆チェックした問題"]];
+const SCOPES = [["all","すべて"],["new","未回答のみ"],["weak","間違えた問題"],["chk","☆チェックした問題"],["wc","間違えた＋☆チェック"]];
 const ORDERS = [["rand","ランダム"],["seq","順番どおり"]];
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -230,7 +230,7 @@ function save() { persistLocal(); persistCloud(); renderReview(); }
 function pool() {
   return DATA.filter(d => cfg.lecs.includes(d.l))
     .filter(d => cfg.mode === "both" || cfg.mode === kind(d))
-    .filter(d => cfg.scope === "all" || (cfg.scope === "chk" ? chk.has(d.id) : cfg.scope === "new" ? !rec[d.id] : rec[d.id] && rec[d.id].l === 0));
+    .filter(d => cfg.scope === "all" || (cfg.scope === "chk" ? chk.has(d.id) : cfg.scope === "wc" ? chk.has(d.id) || (rec[d.id] && rec[d.id].l === 0) : cfg.scope === "new" ? !rec[d.id] : rec[d.id] && rec[d.id].l === 0));
 }
 function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
 function build() {
@@ -283,7 +283,7 @@ function renderBoard() {
   b.innerHTML = `<div class="bmeta"><span><span class="tag">第${d.l}講 ${esc(LECS[d.l - 1])}</span> <span class="tag">${KN[kind(d)]}</span></span><span>${pos + 1} / ${deck.length}　${hist}</span></div><div class="ckrow">${chkBtn(d.id)}</div>
     <p class="q">${qHtml}</p>${body}
     <div class="bar"><i style="width:${(pos / deck.length * 100).toFixed(1)}%"></i></div>
-    <div class="keys">キーボード：スペースで答え・次へ　○はO／×はX　4択は1〜4</div>`;
+    <div class="keys">キーボード：スペースで答え・次へ　O＝正解／X＝間違い（答えを見る前でもOK）　C＝チェック　4択は1〜4</div>`;
   if (d.c) {
     b.querySelectorAll(".choices button").forEach(x => x.onclick = () => choose(+x.dataset.i));
     if ($("nx")) $("nx").onclick = next;
@@ -295,14 +295,17 @@ function choose(i) { if (picked !== null) return; picked = i; mark(i === deck[po
 
 document.addEventListener("keydown", e => {
   if (e.target.closest && e.target.closest("button") && (e.key === " " || e.key === "Enter")) return;
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  const kc = e.code || "";
   if (pos >= deck.length || !deck.length) return;
+  if (kc === "KeyC" || /^[cC]$/.test(e.key)) { const ckb = document.querySelector("#board .ck"); if (ckb) ckb.click(); return; }
   const d = deck[pos];
   if (d.c) {
     if (picked === null && "1234".includes(e.key)) choose(+e.key - 1);
     else if (picked !== null && (e.key === " " || e.key === "Enter")) { e.preventDefault(); next(); }
   } else if (!shown && (e.key === " " || e.key === "Enter")) { e.preventDefault(); shown = true; renderBoard(); }
-  else if (shown && /^[oO○]$/.test(e.key)) { mark(true); next(); }
-  else if (shown && /^[xX×]$/.test(e.key)) { mark(false); next(); }
+  else if (kc === "KeyO" || /^[oO○]$/.test(e.key)) { mark(true); next(); }
+  else if (kc === "KeyX" || /^[xX×]$/.test(e.key)) { mark(false); next(); }
 });
 
 function chipRow(el, items, isOn, onClick) {
@@ -373,7 +376,7 @@ function renderReview() {
 $("rvGo").onclick = () => $("rvSec").scrollIntoView({behavior: "smooth", block: "start"});
 renderReview();
 
-$("start").onclick = build;
+$("start").onclick = () => { build(); $("start").blur(); };
 bindReset(); renderChips(); renderStats(); build();
 
 // 記録をアカウントに保存（使えない環境ではこの端末のみ）
