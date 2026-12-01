@@ -125,6 +125,10 @@ h1 small{display:block;font-size:15px;font-weight:500;color:var(--mute);letter-s
 .rv-meta{align-items:center}
 
 .sync h2{font-size:17px;margin:0 0 6px}
+.main{align-items:start}
+.sync summary{cursor:pointer;font-weight:700;font-size:15px;list-style-position:outside}
+.sync summary .small{font-weight:400;margin-left:6px}
+.sync details[open] summary{margin-bottom:8px}
 .sync .code{font:700 20px/1.3 ui-monospace,Menlo,monospace;letter-spacing:.06em;background:color-mix(in srgb,var(--accent) 12%,transparent);border-radius:6px;padding:6px 10px;display:inline-block;margin:4px 0;user-select:all;word-break:break-all}
 .sync input{font:600 16px ui-monospace,Menlo,monospace;width:100%;padding:10px 12px;border:1.5px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);text-transform:uppercase;letter-spacing:.05em}
 .sync .row2{display:flex;gap:8px;margin-top:6px}.sync .row2 input{flex:1}.sync .row2 .btn{width:auto;flex:none}
@@ -274,23 +278,25 @@ function renderSync() {
   if (!SB_URL) { box.hidden = true; return; }
   if (sy.code) {
     const st = syState === "offline" ? "いまはオフラインです。つながったら自動で同期します。" : syState === "err" ? "同期できませんでした。少したってからもう一度試します。" : sy.last ? `同期済み（${syFmt(sy.last)}）` : "同期しています…";
-    box.innerHTML = `<h2>記録を同期中</h2>
+    const wasOpen = !!box.querySelector("details[open]");
+    box.innerHTML = `<details ${wasOpen ? "open" : ""}><summary>記録を同期中<span class="small ${syState === "err" ? "err" : ""}">${syState ? (syState === "offline" ? "オフライン" : "未同期") : sy.last ? "✓ " + syFmt(sy.last) : ""}</span></summary>
       <p class="small" style="margin:0">合言葉</p><span class="code">${showCode(sy.code)}</span>
       <p class="small">スマホや学校のPCでは、この合言葉を入れると同じ記録が使えます。合言葉を知っている人は記録を見たり変えたりできるので、ほかの人には教えないでください。</p>
       <p class="small msg ${syState === "err" ? "err" : ""}">${st}</p>
-      <div class="links"><button class="linkbtn plain" id="syNow">今すぐ同期</button><button class="linkbtn plain" id="syCopy">合言葉をコピー</button><button class="linkbtn" id="syOff">この端末の同期をやめる</button></div>`;
+      <div class="links"><button class="linkbtn plain" id="syNow">今すぐ同期</button><button class="linkbtn plain" id="syCopy">合言葉をコピー</button><button class="linkbtn" id="syOff">この端末の同期をやめる</button></div></details>`;
     $("syNow").onclick = syncNow;
     $("syCopy").onclick = () => { try { navigator.clipboard.writeText(showCode(sy.code)); $("syCopy").textContent = "コピーしました"; } catch (e) {} };
     $("syOff").onclick = () => { if (!confirmOff) { confirmOff = true; $("syOff").textContent = "本当にやめる（記録はこの端末に残ります）"; return; } confirmOff = false; sy.code = ""; sy.last = 0; saveSy(); renderSync(); };
     $("saveInfo").textContent = "記録はこの端末と同期先に保存されます。オフラインで解いた分は、つながったときに同期されます。";
   } else {
-    box.innerHTML = `<h2>端末どうしで記録を同期</h2>
+    const wasOpen = !!box.querySelector("details[open]");
+    box.innerHTML = `<details ${wasOpen ? "open" : ""}><summary>端末どうしで記録を同期</summary>
       <p class="small" style="margin:0 0 10px">PC・スマホ・学校のPCで同じ記録を使えます。ログインは要りません。</p>
       <button class="btn" id="syStart">同期をはじめる</button>
       <p class="small">この端末の記録をアップロードして「合言葉」を作ります。最初の1台だけで押してください。</p>
       <h3 style="font-size:14px;color:var(--mute);margin:14px 0 4px;font-weight:500">ほかの端末で作った合言葉がある場合</h3>
       <div class="row2"><input id="syIn" inputmode="latin" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="XXXX-XXXX-XXXX-XXXX"><button class="btn ghost2" id="syJoin">つなぐ</button></div>
-      <p class="small msg" id="syMsg"></p>`;
+      <p class="small msg" id="syMsg"></p></details>`;
     $("syStart").onclick = async () => {
       const msg = $("syMsg"); msg.className = "small msg"; msg.textContent = "準備しています…";
       const code = genCode();
