@@ -102,6 +102,20 @@ h1 small{display:block;font-size:15px;font-weight:500;color:var(--mute);letter-s
 .linkbtn{font:inherit;color:var(--ng);background:none;border:1px solid var(--line);border-radius:6px;padding:6px 10px;cursor:pointer}
 @media(max-width:600px){.keys{display:none}.board{min-height:380px;border-width:7px}.tot b{font-size:22px}}
 @media(prefers-reduced-motion:reduce){.bar i{transition:none}}
+
+.rv-head{display:flex;justify-content:space-between;align-items:flex-end;gap:10px;flex-wrap:wrap}
+.rv-tools{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}
+.rv-list{list-style:none;padding:0;margin:12px 0 0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:10px}
+.rv-item{background:var(--board);color:var(--chalk);border-radius:8px;padding:14px 16px}
+.rv-meta{font-size:12px;color:#c9d6cf;display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.rv-q{font:600 17px/1.6 "Klee One",serif;margin:6px 0 4px}
+.rv-a{font:600 19px/1.5 "Klee One",serif;color:var(--yellow);margin:0}
+.rv-a::before{content:"答　";font-size:13px;color:#c9d6cf;font-family:"Zen Kaku Gothic New",sans-serif}
+.rv-item .ex{margin:8px 0 0;font-size:14px}
+.rv-item .blank.on{border-bottom:2px solid var(--yellow)}
+.rv-more{margin-top:12px}
+.lec .btn.sub{background:var(--accent);color:var(--bg)}
+.side .btn.ghost2{background:transparent;color:var(--accent);border-color:var(--accent)}
 </style>
 </head>
 <body>
@@ -128,6 +142,7 @@ h1 small{display:block;font-size:15px;font-weight:500;color:var(--mute);letter-s
       <div class="chips" id="orderChips"></div>
       <p class="small" id="poolInfo"></p>
       <button class="btn" id="start" style="margin-top:12px">この設定で出題する</button>
+      <button class="btn ghost2" id="rvGo" style="margin-top:8px">間違えた問題を見る</button>
     </div>
     <p class="small" id="saveInfo">記録はこの端末に保存されます。一度開けばオフラインでも使えます。</p>
   </aside>
@@ -137,6 +152,15 @@ h1 small{display:block;font-size:15px;font-weight:500;color:var(--mute);letter-s
   <h2>分野別の成績</h2>
   <div class="legend"><span style="--c:var(--ok)">最後に正解</span><span style="--c:var(--ng)">最後に不正解</span><span style="--c:var(--line)">未回答</span></div>
   <div class="rows" id="rows"></div>
+</section>
+
+
+<section class="lec" id="rvSec">
+  <div class="rv-head"><h2>間違えた問題の確認</h2><span class="small" id="rvCount" style="margin:0"></span></div>
+  <p class="small" style="margin:0">最後に解いたとき間違えた問題と答えの一覧です。解かずに見るだけなので記録は変わりません。上の「出題の設定」の分野・形式で絞り込めます。</p>
+  <div class="rv-tools chips" id="rvSort"></div>
+  <ul class="rv-list" id="rvList"></ul>
+  <div class="rv-more" id="rvMore"></div>
 </section>
 
 <section class="lec" id="lbSec" hidden>
@@ -183,7 +207,7 @@ async function persistCloud() {
   saving = false;
   if (dirty) { dirty = false; persistCloud(); }
 }
-function save() { persistLocal(); persistCloud(); }
+function save() { persistLocal(); persistCloud(); renderReview(); }
 
 function pool() {
   return DATA.filter(d => cfg.lecs.includes(d.l))
@@ -310,6 +334,27 @@ function bindReset() {
 }
 function resetBox() { $("resetBox").innerHTML = '<button class="linkbtn" id="reset">記録をすべて消す</button>'; bindReset(); }
 
+
+let rvSort = "lec", rvShow = 40;
+function renderReview() {
+  const items = DATA.filter(d => rec[d.id] && rec[d.id].l === 0 && cfg.lecs.includes(d.l) && (cfg.mode === "both" || cfg.mode === kind(d)));
+  items.sort((a, b) => rvSort === "many" ? rec[b.id].w - rec[a.id].w || a.l - b.l : a.l - b.l);
+  $("rvCount").textContent = items.length + "問";
+  $("rvSort").innerHTML = [["lec", "講の順"], ["many", "間違えた回数が多い順"]].map(([v, t]) => `<button class="chip" data-v="${v}" aria-pressed="${rvSort === v}">${t}</button>`).join("");
+  $("rvSort").querySelectorAll(".chip").forEach(c => c.onclick = () => { rvSort = c.dataset.v; renderReview(); });
+  if (!items.length) { $("rvList").innerHTML = `<li class="small">${Object.keys(rec).length ? "この条件で間違えた問題はありません。" : "まだ問題を解いていません。解いて間違えた問題がここに並びます。"}</li>`; $("rvMore").innerHTML = ""; return; }
+  $("rvList").innerHTML = items.slice(0, rvShow).map(d => {
+    const r = rec[d.id];
+    const q = d.b ? esc(d.q).replace(/\{\{(.+?)\}\}/g, (m, a) => `<span class="blank on">${a}</span>`) : esc(d.q);
+    const a = d.c ? "①②③④"[d.k] + " " + esc(d.c[d.k]) : d.b ? "" : esc(d.a);
+    return `<li class="rv-item"><div class="rv-meta"><span>第${d.l}講 ${esc(LECS[d.l - 1])}・${KN[kind(d)]}</span><span>○${r.c} ×${r.w}</span></div><p class="rv-q">${q}</p>${a ? `<p class="rv-a">${a}</p>` : ""}${d.e ? `<p class="ex"><b>解説</b>${esc(d.e)}</p>` : ""}</li>`;
+  }).join("");
+  $("rvMore").innerHTML = items.length > rvShow ? `<button class="btn sub" id="rvMoreBtn">さらに表示（残り${items.length - rvShow}問）</button>` : "";
+  if ($("rvMoreBtn")) $("rvMoreBtn").onclick = () => { rvShow += 80; renderReview(); };
+}
+$("rvGo").onclick = () => $("rvSec").scrollIntoView({behavior: "smooth", block: "start"});
+renderReview();
+
 $("start").onclick = build;
 bindReset(); renderChips(); renderStats(); build();
 
@@ -347,6 +392,7 @@ bindReset(); renderChips(); renderStats(); build();
 
 <script>
 if ("serviceWorker" in navigator) addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(() => {}));
+if ("serviceWorker" in navigator && navigator.serviceWorker.controller) navigator.serviceWorker.addEventListener("controllerchange", () => location.reload());
 </script>
 </body>
 </html>
