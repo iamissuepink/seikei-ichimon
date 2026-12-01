@@ -122,6 +122,14 @@ h1 small{display:block;font-size:15px;font-weight:500;color:var(--mute);letter-s
 .ck.sm{min-height:30px;padding:3px 10px;margin-left:8px;font-size:12px}
 .ckrow{display:flex;justify-content:flex-end;margin-top:8px}
 .rv-meta{align-items:center}
+
+.sync h2{font-size:17px;margin:0 0 6px}
+.sync .code{font:700 20px/1.3 ui-monospace,Menlo,monospace;letter-spacing:.06em;background:color-mix(in srgb,var(--accent) 12%,transparent);border-radius:6px;padding:6px 10px;display:inline-block;margin:4px 0;user-select:all;word-break:break-all}
+.sync input{font:600 16px ui-monospace,Menlo,monospace;width:100%;padding:10px 12px;border:1.5px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);text-transform:uppercase;letter-spacing:.05em}
+.sync .row2{display:flex;gap:8px;margin-top:6px}.sync .row2 input{flex:1}.sync .row2 .btn{width:auto;flex:none}
+.sync .msg{min-height:1.4em}.sync .msg.err{color:var(--ng)}
+.sync .links{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.sync .linkbtn.plain{color:var(--ink)}
 </style>
 </head>
 <body>
@@ -151,6 +159,7 @@ h1 small{display:block;font-size:15px;font-weight:500;color:var(--mute);letter-s
       <button class="btn ghost2" id="rvGo" style="margin-top:8px">間違えた問題を見る</button>
     </div>
     <p class="small" id="saveInfo">記録はこの端末に保存されます。一度開けばオフラインでも使えます。</p>
+    <div class="panel sync" id="syncBox"></div>
   </aside>
 </div>
 
@@ -198,12 +207,113 @@ let chk = new Set(); try { chk = new Set(JSON.parse(localStorage.getItem(LSC) ||
 function chkBtn(id, cls) { const on = chk.has(id); return `<button class="ck ${cls || ""}" data-ck="${id}" aria-pressed="${on}">${on ? "★ チェック済み" : "☆ チェック"}</button>`; }
 document.addEventListener("click", e => {
   const b = e.target.closest && e.target.closest("[data-ck]"); if (!b) return;
-  const id = b.dataset.ck; chk.has(id) ? chk.delete(id) : chk.add(id);
+  const id = b.dataset.ck; chk.has(id) ? chk.delete(id) : chk.add(id); noteChk(id);
   try { localStorage.setItem(LSC, JSON.stringify([...chk])); } catch (err) {}
   b.setAttribute("aria-pressed", chk.has(id)); b.textContent = chk.has(id) ? "★ チェック済み" : "☆ チェック";
   $("poolInfo").textContent = `この設定で ${pool().length} 問`;
   renderReview();
 });
+
+const SB_URL = "https://zbjuotrlrqduqhuejpcp.supabase.co", SB_KEY = "sb_publishable_OM8PPmefcwViDYzGWxdH3Q_63NmWsxY";
+const LST = "seikei-check-t-v1", LSS = "seikei-sync-v1";
+let chkT = {}; try { chkT = JSON.parse(localStorage.getItem(LST) || "{}"); } catch (e) {}
+let sy = {code: "", resetAt: 0, last: 0}; try { sy = Object.assign(sy, JSON.parse(localStorage.getItem(LSS) || "{}")); } catch (e) {}
+let syBusy = false, syAgain = false, syTimer = null, syState = "";
+function saveSy() { try { localStorage.setItem(LSS, JSON.stringify(sy)); } catch (e) {} }
+function saveChkT() { try { localStorage.setItem(LST, JSON.stringify(chkT)); localStorage.setItem(LSC, JSON.stringify([...chk])); } catch (e) {} }
+function noteChk(id) { chkT[id] = [chk.has(id) ? 1 : 0, Date.now()]; saveChkT(); syncSoon(); }
+function syncMarkReset() { sy.resetAt = Date.now(); saveSy(); }
+function localState() {
+  const t = Object.assign({}, chkT); chk.forEach(id => { if (!t[id]) t[id] = [1, 0]; });
+  return {rec, chkT: t, resetAt: sy.resetAt || 0};
+}
+function mergeState(a, b) {
+  const resetAt = Math.max(a.resetAt || 0, b.resetAt || 0), out = {}, ct = {};
+  [a.rec || {}, b.rec || {}].forEach(src => { for (const k in src) { const x = src[k]; if (!x || (x.t || 0) < resetAt) continue; const y = out[k]; if (!y || (x.t || 0) > (y.t || 0) || ((x.t || 0) === (y.t || 0) && x.c + x.w > y.c + y.w)) out[k] = x; } });
+  [a.chkT || {}, b.chkT || {}].forEach(src => { for (const k in src) { const x = src[k]; if (Array.isArray(x) && (!ct[k] || x[1] > ct[k][1])) ct[k] = x; } });
+  return {rec: out, chkT: ct, resetAt};
+}
+function applyState(s) {
+  rec = s.rec; chkT = s.chkT; sy.resetAt = s.resetAt; saveSy();
+  chk = new Set(Object.keys(chkT).filter(k => chkT[k][0]));
+  saveChkT(); persistLocal(); renderStats(); renderChips(); renderReview();
+  if (deck.length && pos < deck.length) { const ckb = document.querySelector("#board .ck"); if (ckb) { const on = chk.has(ckb.dataset.ck); ckb.setAttribute("aria-pressed", on); ckb.textContent = on ? "★ チェック済み" : "☆ チェック"; } }
+}
+async function rpc(fn, body) {
+  const r = await fetch(SB_URL + "/rest/v1/rpc/" + fn, {method: "POST", headers: {"apikey": SB_KEY, "Content-Type": "application/json"}, body: JSON.stringify(body), cache: "no-store"});
+  if (!r.ok) throw new Error("HTTP " + r.status);
+  const t = await r.text(); return t ? JSON.parse(t) : null;
+}
+const syFmt = t => { const d = new Date(t); return d.getHours() + ":" + String(d.getMinutes()).padStart(2, "0"); };
+function genCode() {
+  const A = "ABCDEFGHJKMNPQRSTUVWXYZ23456789", u = new Uint32Array(16); crypto.getRandomValues(u);
+  return Array.from(u, x => A[x % A.length]).join("");
+}
+const normCode = s => String(s || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+const showCode = c => c.replace(/(.{4})(?=.)/g, "$1-");
+async function syncNow() {
+  if (!sy.code || !SB_URL) return;
+  if (syBusy) { syAgain = true; return; }
+  syBusy = true; clearTimeout(syTimer);
+  try {
+    const remote = await rpc("seikei_pull", {p_code: sy.code}) || {};
+    const loc = localState(), m = mergeState(loc, remote);
+    const ms = JSON.stringify(m);
+    if (ms !== JSON.stringify(mergeState(loc, {}))) applyState(m);
+    if (ms !== JSON.stringify(mergeState(remote, {}))) await rpc("seikei_push", {p_code: sy.code, p_data: m});
+    sy.last = Date.now(); saveSy(); syState = "";
+  } catch (e) { syState = navigator.onLine === false ? "offline" : "err"; }
+  syBusy = false; renderSync();
+  if (syAgain) { syAgain = false; syncNow(); }
+}
+function syncSoon() { if (!sy.code) return; clearTimeout(syTimer); syTimer = setTimeout(syncNow, 1500); }
+function renderSync() {
+  const box = $("syncBox"); if (!box) return;
+  if (!SB_URL) { box.hidden = true; return; }
+  if (sy.code) {
+    const st = syState === "offline" ? "いまはオフラインです。つながったら自動で同期します。" : syState === "err" ? "同期できませんでした。少したってからもう一度試します。" : sy.last ? `同期済み（${syFmt(sy.last)}）` : "同期しています…";
+    box.innerHTML = `<h2>記録を同期中</h2>
+      <p class="small" style="margin:0">合言葉</p><span class="code">${showCode(sy.code)}</span>
+      <p class="small">スマホや学校のPCでは、この合言葉を入れると同じ記録が使えます。合言葉を知っている人は記録を見たり変えたりできるので、ほかの人には教えないでください。</p>
+      <p class="small msg ${syState === "err" ? "err" : ""}">${st}</p>
+      <div class="links"><button class="linkbtn plain" id="syNow">今すぐ同期</button><button class="linkbtn plain" id="syCopy">合言葉をコピー</button><button class="linkbtn" id="syOff">この端末の同期をやめる</button></div>`;
+    $("syNow").onclick = syncNow;
+    $("syCopy").onclick = () => { try { navigator.clipboard.writeText(showCode(sy.code)); $("syCopy").textContent = "コピーしました"; } catch (e) {} };
+    $("syOff").onclick = () => { if (!confirmOff) { confirmOff = true; $("syOff").textContent = "本当にやめる（記録はこの端末に残ります）"; return; } confirmOff = false; sy.code = ""; sy.last = 0; saveSy(); renderSync(); };
+    $("saveInfo").textContent = "記録はこの端末と同期先に保存されます。オフラインで解いた分は、つながったときに同期されます。";
+  } else {
+    box.innerHTML = `<h2>端末どうしで記録を同期</h2>
+      <p class="small" style="margin:0 0 10px">PC・スマホ・学校のPCで同じ記録を使えます。ログインは要りません。</p>
+      <button class="btn" id="syStart">同期をはじめる</button>
+      <p class="small">この端末の記録をアップロードして「合言葉」を作ります。最初の1台だけで押してください。</p>
+      <h3 style="font-size:14px;color:var(--mute);margin:14px 0 4px;font-weight:500">ほかの端末で作った合言葉がある場合</h3>
+      <div class="row2"><input id="syIn" inputmode="latin" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="XXXX-XXXX-XXXX-XXXX"><button class="btn ghost2" id="syJoin">つなぐ</button></div>
+      <p class="small msg" id="syMsg"></p>`;
+    $("syStart").onclick = async () => {
+      const msg = $("syMsg"); msg.className = "small msg"; msg.textContent = "準備しています…";
+      const code = genCode();
+      try { await rpc("seikei_push", {p_code: code, p_data: mergeState(localState(), {})}); sy.code = code; sy.last = Date.now(); saveSy(); syState = ""; renderSync(); }
+      catch (e) { msg.className = "small msg err"; msg.textContent = "インターネットにつながっているときにもう一度押してください。"; }
+    };
+    $("syJoin").onclick = async () => {
+      const code = normCode($("syIn").value), msg = $("syMsg"); msg.className = "small msg";
+      if (code.length !== 16) { msg.className = "small msg err"; msg.textContent = "合言葉は英数字16文字です。もう一度確かめてください。"; return; }
+      msg.textContent = "確認しています…";
+      try {
+        const remote = await rpc("seikei_pull", {p_code: code});
+        if (!remote) { msg.className = "small msg err"; msg.textContent = "その合言葉は見つかりませんでした。"; return; }
+        sy.code = code; saveSy(); await syncNow();
+      } catch (e) { msg.className = "small msg err"; msg.textContent = "インターネットにつながっているときにもう一度押してください。"; }
+    };
+    $("saveInfo").textContent = "記録はこの端末に保存されます。一度開けばオフラインでも使えます。";
+  }
+}
+let confirmOff = false;
+function syncInit() {
+  renderSync(); syncNow();
+  addEventListener("online", syncNow);
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") syncNow(); else if (syTimer) { syncNow(); } });
+}
 
 
 let rec = {};      // id -> {c:正解数, w:不正解数, l:最後 1/0}
@@ -225,7 +335,7 @@ async function persistCloud() {
   saving = false;
   if (dirty) { dirty = false; persistCloud(); }
 }
-function save() { persistLocal(); persistCloud(); renderReview(); }
+function save() { persistLocal(); persistCloud(); renderReview(); syncSoon(); }
 
 function pool() {
   return DATA.filter(d => cfg.lecs.includes(d.l))
@@ -242,7 +352,7 @@ function build() {
 
 function mark(ok) {
   const d = deck[pos]; const r = Object.assign({c: 0, w: 0, l: 0}, rec[d.id]);
-  ok ? r.c++ : r.w++; r.l = ok ? 1 : 0; rec[d.id] = r;
+  ok ? r.c++ : r.w++; r.l = ok ? 1 : 0; r.t = Date.now(); rec[d.id] = r;
   ok ? sess.o++ : sess.x++;
   save(); renderStats();
 }
@@ -296,6 +406,7 @@ function choose(i) { if (picked !== null) return; picked = i; mark(i === deck[po
 document.addEventListener("keydown", e => {
   if (e.target.closest && e.target.closest("button") && (e.key === " " || e.key === "Enter")) return;
   if (e.metaKey || e.ctrlKey || e.altKey) return;
+  if (e.target.closest && e.target.closest("input,textarea")) return;
   const kc = e.code || "";
   if (pos >= deck.length || !deck.length) return;
   if (kc === "KeyC" || /^[cC]$/.test(e.key)) { const ckb = document.querySelector("#board .ck"); if (ckb) ckb.click(); return; }
@@ -349,7 +460,7 @@ function renderBoardList(names) {
 function bindReset() {
   $("reset").onclick = () => {
     $("resetBox").innerHTML = `本当に消しますか？ <button class="linkbtn" id="yes">消す</button> <button class="linkbtn" style="color:inherit" id="no">やめる</button>`;
-    $("yes").onclick = () => { rec = {}; save(); renderStats(); resetBox(); build(); };
+    $("yes").onclick = () => { rec = {}; syncMarkReset(); save(); renderStats(); resetBox(); build(); };
     $("no").onclick = resetBox;
   };
 }
@@ -378,6 +489,7 @@ renderReview();
 
 $("start").onclick = () => { build(); $("start").blur(); };
 bindReset(); renderChips(); renderStats(); build();
+syncInit();
 
 // 記録をアカウントに保存（使えない環境ではこの端末のみ）
 (async () => {
