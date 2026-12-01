@@ -157,7 +157,7 @@ h1 small{display:block;font-size:15px;font-weight:500;color:var(--mute);letter-s
 
 <section class="lec" id="rvSec">
   <div class="rv-head"><h2>間違えた問題の確認</h2><span class="small" id="rvCount" style="margin:0"></span></div>
-  <p class="small" style="margin:0">最後に解いたとき間違えた問題と答えの一覧です。解かずに見るだけなので記録は変わりません。上の「出題の設定」の分野・形式で絞り込めます。</p>
+  <p class="small" style="margin:0">これまでに間違えた問題と答えの一覧です。解かずに見るだけなので記録は変わりません。</p>
   <div class="rv-tools chips" id="rvSort"></div>
   <ul class="rv-list" id="rvList"></ul>
   <div class="rv-more" id="rvMore"></div>
@@ -335,22 +335,22 @@ function bindReset() {
 function resetBox() { $("resetBox").innerHTML = '<button class="linkbtn" id="reset">記録をすべて消す</button>'; bindReset(); }
 
 
-let rvSort = "lec", rvShow = 40;
+let rvSort = "lec", rvWhich = "ever", rvAll = true;
 function renderReview() {
-  const items = DATA.filter(d => rec[d.id] && rec[d.id].l === 0 && cfg.lecs.includes(d.l) && (cfg.mode === "both" || cfg.mode === kind(d)));
+  const items = DATA.filter(d => rec[d.id] && (rvWhich === "ever" ? rec[d.id].w > 0 : rec[d.id].l === 0) && (rvAll || (cfg.lecs.includes(d.l) && (cfg.mode === "both" || cfg.mode === kind(d)))));
   items.sort((a, b) => rvSort === "many" ? rec[b.id].w - rec[a.id].w || a.l - b.l : a.l - b.l);
   $("rvCount").textContent = items.length + "問";
-  $("rvSort").innerHTML = [["lec", "講の順"], ["many", "間違えた回数が多い順"]].map(([v, t]) => `<button class="chip" data-v="${v}" aria-pressed="${rvSort === v}">${t}</button>`).join("");
-  $("rvSort").querySelectorAll(".chip").forEach(c => c.onclick = () => { rvSort = c.dataset.v; renderReview(); });
-  if (!items.length) { $("rvList").innerHTML = `<li class="small">${Object.keys(rec).length ? "この条件で間違えた問題はありません。" : "まだ問題を解いていません。解いて間違えた問題がここに並びます。"}</li>`; $("rvMore").innerHTML = ""; return; }
-  $("rvList").innerHTML = items.slice(0, rvShow).map(d => {
+  const grp = [["w:ever", "一度でも間違えた", rvWhich === "ever"], ["w:last", "最後に間違えたものだけ", rvWhich === "last"], ["a:1", "全分野", rvAll], ["a:0", "出題の設定で絞る", !rvAll], ["s:lec", "講の順", rvSort === "lec"], ["s:many", "間違えた回数が多い順", rvSort === "many"]];
+  $("rvSort").innerHTML = grp.map(([v, t, on], i) => `${i && i % 2 === 0 ? '<span style="flex-basis:100%;height:0"></span>' : ""}<button class="chip" data-v="${v}" aria-pressed="${on}">${t}</button>`).join("");
+  $("rvSort").querySelectorAll(".chip").forEach(c => c.onclick = () => { const [k, v] = c.dataset.v.split(":"); if (k === "w") rvWhich = v; else if (k === "a") rvAll = v === "1"; else rvSort = v; renderReview(); });
+  if (!items.length) { $("rvList").innerHTML = `<li class="small">${Object.keys(rec).length ? "間違えた問題はありません。" : "まだ問題を解いていません。解いて間違えた問題がここに並びます。"}</li>`; $("rvMore").innerHTML = ""; return; }
+  $("rvList").innerHTML = items.map(d => {
     const r = rec[d.id];
     const q = d.b ? esc(d.q).replace(/\{\{(.+?)\}\}/g, (m, a) => `<span class="blank on">${a}</span>`) : esc(d.q);
     const a = d.c ? "①②③④"[d.k] + " " + esc(d.c[d.k]) : d.b ? "" : esc(d.a);
     return `<li class="rv-item"><div class="rv-meta"><span>第${d.l}講 ${esc(LECS[d.l - 1])}・${KN[kind(d)]}</span><span>○${r.c} ×${r.w}</span></div><p class="rv-q">${q}</p>${a ? `<p class="rv-a">${a}</p>` : ""}${d.e ? `<p class="ex"><b>解説</b>${esc(d.e)}</p>` : ""}</li>`;
   }).join("");
-  $("rvMore").innerHTML = items.length > rvShow ? `<button class="btn sub" id="rvMoreBtn">さらに表示（残り${items.length - rvShow}問）</button>` : "";
-  if ($("rvMoreBtn")) $("rvMoreBtn").onclick = () => { rvShow += 80; renderReview(); };
+  $("rvMore").innerHTML = "";
 }
 $("rvGo").onclick = () => $("rvSec").scrollIntoView({behavior: "smooth", block: "start"});
 renderReview();
