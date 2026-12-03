@@ -56,11 +56,9 @@ h1 small{display:block;font-size:15px;font-weight:500;color:var(--mute);letter-s
 .ex b{color:var(--yellow);font-weight:700;margin-right:6px}
 .blank{display:inline-block;min-width:4.5em;border-bottom:2px solid var(--chalk);margin:0 4px;text-align:center;line-height:1.2}
 .blank.on{color:var(--yellow);border-color:var(--yellow);min-width:0;padding:0 4px}
-.undo{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;font-size:14px;color:#dfe8e3;background:rgba(0,0,0,.22);border-radius:8px;padding:6px 8px 6px 12px;margin:-6px 0 14px}
-.undo span{flex:1 1 12em}
-.undo b.o{color:var(--yellow)}.undo b.x{color:var(--red)}
-.undo button{font:700 14px "Zen Kaku Gothic New",sans-serif;color:var(--chalk);background:transparent;border:1.5px solid rgba(243,241,234,.5);border-radius:6px;padding:6px 12px;min-height:36px;cursor:pointer}
-.undo button:hover{background:rgba(255,255,255,.1)}
+.backrow{margin-top:8px}
+.backrow button{font:500 13px "Zen Kaku Gothic New",sans-serif;color:#b8c9c0;background:none;border:0;padding:6px 0;min-height:32px;cursor:pointer}
+.backrow button:hover{color:var(--chalk);text-decoration:underline}
 .verdict{font:600 18px "Klee One",serif;min-height:1.5em;margin-bottom:8px}
 .verdict.o{color:var(--yellow)}.verdict.x{color:var(--red)}
 .acts{display:flex;gap:10px;flex-wrap:wrap}
@@ -105,7 +103,7 @@ h1 small{display:block;font-size:15px;font-weight:500;color:var(--mute);letter-s
 .lb tr.mine td{font-weight:700;background:color-mix(in srgb,var(--accent) 10%,transparent)}
 .foot{margin-top:28px;font-size:13px;color:var(--mute);display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:center}
 .linkbtn{font:inherit;color:var(--ng);background:none;border:1px solid var(--line);border-radius:6px;padding:6px 10px;cursor:pointer}
-@media(max-width:600px){.undo span{flex-basis:100%}.keys{display:none}.board{min-height:380px;border-width:7px}.tot b{font-size:22px}}
+@media(max-width:600px){.keys{display:none}.board{min-height:380px;border-width:7px}.tot b{font-size:22px}}
 @media(prefers-reduced-motion:reduce){.bar i{transition:none}}
 
 .rv-head{display:flex;justify-content:space-between;align-items:flex-end;gap:10px;flex-wrap:wrap}
@@ -377,11 +375,6 @@ function mark(ok) {
   save(); renderStats();
 }
 function next() { pos++; shown = false; picked = null; renderBoard(); }
-function undoFlip() {
-  if (!last) return;
-  const L = last; restoreRec(L.id, L.prev); L.ok ? sess.o-- : sess.x--;
-  const keep = pos; pos = L.pos; mark(!L.ok); pos = keep; renderBoard();
-}
 function undoBack() {
   if (!last) return;
   const L = last; restoreRec(L.id, L.prev); L.ok ? sess.o-- : sess.x--; last = null;
@@ -389,9 +382,9 @@ function undoBack() {
 }
 function undoHtml() {
   if (!last || last.pos !== pos - 1) return "";
-  return `<div class="undo"><span>前の問題を <b class="${last.ok ? "o" : "x"}">${last.ok ? "○ 正解" : "× 不正解"}</b> にしました</span><button id="uFlip">${last.ok ? "× に直す" : "○ に直す"}</button><button id="uBack">取り消して戻る</button></div>`;
+  return `<div class="backrow"><button id="uBack">← 前の問題に戻る</button></div>`;
 }
-function bindUndo() { if ($("uFlip")) { $("uFlip").onclick = undoFlip; $("uBack").onclick = undoBack; } }
+function bindUndo() { if ($("uBack")) $("uBack").onclick = undoBack; }
 
 function renderBoard() {
   const b = $("board");
@@ -401,7 +394,7 @@ function renderBoard() {
   }
   if (pos >= deck.length) {
     const n = sess.o + sess.x;
-    b.innerHTML = `${undoHtml()}<div class="done">おつかれさまでした<b>${sess.o} / ${n}</b>正解（${n ? Math.round(sess.o / n * 100) : 0}%）<div class="acts" style="justify-content:center;margin-top:18px"><button class="btn" id="again">もう一度</button>${sess.x ? '<button class="btn ghost" id="retryWeak">間違えた問題だけ</button>' : ''}</div></div>`;
+    b.innerHTML = `<div class="done">おつかれさまでした<b>${sess.o} / ${n}</b>正解（${n ? Math.round(sess.o / n * 100) : 0}%）${undoHtml()}<div class="acts" style="justify-content:center;margin-top:18px"><button class="btn" id="again">もう一度</button>${sess.x ? '<button class="btn ghost" id="retryWeak">間違えた問題だけ</button>' : ''}</div></div>`;
     $("again").onclick = build; bindUndo();
     if ($("retryWeak")) $("retryWeak").onclick = () => { cfg.scope = "weak"; renderChips(); save(); build(); };
     return;
@@ -425,10 +418,10 @@ function renderBoard() {
       ? '<button class="btn o" id="ok">○ 正解だった</button><button class="btn x" id="ng">× 間違えた</button>'
       : '<button class="btn" id="show">答えを見る</button><button class="btn ghost" id="skip">とばす</button>'}</div>`;
   }
-  b.innerHTML = `${undoHtml()}<div class="bmeta"><span><span class="tag">第${d.l}講 ${esc(LECS[d.l - 1])}</span> <span class="tag">${KN[kind(d)]}</span> <span class="tag">テキスト p.${PG[d.id]}</span></span><span>${pos + 1} / ${deck.length}　${hist}</span></div><div class="ckrow">${chkBtn(d.id)}</div>
+  b.innerHTML = `<div class="bmeta"><span><span class="tag">第${d.l}講 ${esc(LECS[d.l - 1])}</span> <span class="tag">${KN[kind(d)]}</span> <span class="tag">テキスト p.${PG[d.id]}</span></span><span>${pos + 1} / ${deck.length}　${hist}</span></div><div class="ckrow">${chkBtn(d.id)}</div>
     <p class="q">${qHtml}</p>${body}
-    <div class="bar"><i style="width:${(pos / deck.length * 100).toFixed(1)}%"></i></div>
-    <div class="keys">キーボード：スペースで答え・次へ　O＝正解／X＝間違い（答えを見る前でもOK）　C＝チェック　4択は1〜4　Z＝直前を取り消して戻る</div>`;
+    <div class="bar"><i style="width:${(pos / deck.length * 100).toFixed(1)}%"></i></div>${undoHtml()}
+    <div class="keys">キーボード：スペースで答え・次へ　O＝正解／X＝間違い（答えを見る前でもOK）　C＝チェック　4択は1〜4　Z＝前の問題に戻る</div>`;
   bindUndo();
   if (d.c) {
     b.querySelectorAll(".choices button").forEach(x => x.onclick = () => choose(+x.dataset.i));
