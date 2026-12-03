@@ -59,6 +59,16 @@ h1 small{display:block;font-size:15px;font-weight:500;color:var(--mute);letter-s
 .backrow{margin-top:8px}
 .backrow button{font:500 13px "Zen Kaku Gothic New",sans-serif;color:#b8c9c0;background:none;border:0;padding:6px 0;min-height:32px;cursor:pointer}
 .backrow button:hover{color:var(--chalk);text-decoration:underline}
+.ask{margin:4px 0 10px}
+.asklink{font:500 14px "Zen Kaku Gothic New",sans-serif;color:#c9d6cf;background:none;border:0;padding:6px 0;min-height:32px;cursor:pointer;text-decoration:underline;text-underline-offset:3px}
+.asklink:hover{color:var(--chalk)}
+.askform{display:flex;gap:8px;align-items:flex-end}
+.askform textarea{flex:1;font:16px/1.5 "Zen Kaku Gothic New",sans-serif;color:var(--chalk);background:rgba(0,0,0,.18);border:1.5px solid rgba(243,241,234,.45);border-radius:8px;padding:8px 10px;resize:vertical;min-height:44px}
+.askform textarea::placeholder{color:#9fb5aa}
+.askgo{font:700 14px "Zen Kaku Gothic New",sans-serif;color:#183a2e;background:var(--chalk);border:0;border-radius:8px;padding:10px 14px;min-height:44px;cursor:pointer;text-decoration:none;white-space:nowrap;display:inline-flex;align-items:center}
+.askq{margin:12px 0 2px;font-size:14px;color:#c9d6cf}
+.aska{margin:0;font-size:15px;line-height:1.75;white-space:pre-wrap;color:var(--chalk);background:rgba(0,0,0,.15);border-radius:8px;padding:10px 12px}
+.asknote{font-size:12px;color:#9fb5aa;margin:6px 0 0}
 .verdict{font:600 18px "Klee One",serif;min-height:1.5em;margin-bottom:8px}
 .verdict.o{color:var(--yellow)}.verdict.x{color:var(--red)}
 .acts{display:flex;gap:10px;flex-wrap:wrap}
@@ -103,7 +113,7 @@ h1 small{display:block;font-size:15px;font-weight:500;color:var(--mute);letter-s
 .lb tr.mine td{font-weight:700;background:color-mix(in srgb,var(--accent) 10%,transparent)}
 .foot{margin-top:28px;font-size:13px;color:var(--mute);display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:center}
 .linkbtn{font:inherit;color:var(--ng);background:none;border:1px solid var(--line);border-radius:6px;padding:6px 10px;cursor:pointer}
-@media(max-width:600px){.keys{display:none}.board{min-height:380px;border-width:7px}.tot b{font-size:22px}}
+@media(max-width:600px){.askform{flex-direction:column;align-items:stretch}.askgo{justify-content:center}.keys{display:none}.board{min-height:380px;border-width:7px}.tot b{font-size:22px}}
 @media(prefers-reduced-motion:reduce){.bar i{transition:none}}
 
 .rv-head{display:flex;justify-content:space-between;align-items:flex-end;gap:10px;flex-wrap:wrap}
@@ -375,6 +385,68 @@ function mark(ok) {
   ok ? sess.o++ : sess.x++;
   save(); renderStats();
 }
+// ---- その場で質問（Claude） ----
+let sampleFn = null, askFor = null, askHist = [], askCtl = null;
+(async () => { try { const c = window.claude; if (c && c.use) sampleFn = await c.use("sample"); } catch (e) {} })();
+function askHtml() { return `<div class="ask" id="ask"><button class="asklink" id="askOpen">？ この問題について質問する</button></div>`; }
+function askContext(d) {
+  const filled = d.b ? d.q.replace(/\{\{(.+?)\}\}/g, "【$1】") : d.q;
+  let t = `【分野】第${d.l}講 ${LECS[d.l - 1]}\n【問題】${filled}\n`;
+  if (d.c) t += `【選択肢】${d.c.map((c, i) => "①②③④"[i] + c).join("　")}\n【正解】${"①②③④"[d.k]} ${d.c[d.k]}\n`;
+  else if (!d.b) t += `【答え】${d.a}\n`;
+  if (d.e) t += `【解説】${d.e}\n`;
+  return t;
+}
+const ASK_HEAD = "あなたは高校の政治・経済の先生です。生徒が大学入試向けの一問一答アプリで次の問題を解き、答えを見たあとで疑問を持ちました。高校生にわかる日本語で、結論を先に、300字程度で答えてください。Markdownの記号（#や*）は使わず、普通の文章と改行で書いてください。不確かなことは不確かだと言ってください。\n\n";
+function askPrompt(d, q) { return ASK_HEAD + askContext(d) + "\n【生徒の質問】" + q; }
+function bindAsk(d) {
+  const box = $("ask"); if (!box) return;
+  if (askFor !== d.id) { askFor = d.id; askHist = []; if (askCtl) askCtl.abort(); askCtl = null; }
+  const open = () => {
+    const inline = !!sampleFn;
+    box.innerHTML = `<div class="askform"><textarea id="askIn" rows="2" placeholder="例：なぜインド洋なの？"></textarea>
+      ${inline ? '<button class="askgo" id="askGo">質問する</button>' : '<a class="askgo" id="askGo" target="_blank" rel="noopener" href="#">Claudeで質問する ↗</a>'}</div>
+      <div id="askLog"></div><p class="asknote" id="askNote">${inline ? "Claudeが答えます（あなたのClaudeの利用枠を使います）。" : "Claudeが新しい画面で開き、問題と答えが入った状態で質問できます。"}</p>`;
+    const inp = $("askIn"), go = $("askGo");
+    renderAskLog();
+    if (inline) {
+      const send = () => askInline(d, inp.value.trim());
+      go.onclick = send;
+      inp.onkeydown = e => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); } };
+    } else {
+      const upd = () => { go.href = "https://claude.ai/new?q=" + encodeURIComponent(askPrompt(d, inp.value.trim() || "（ここに質問を書いてください）")); };
+      inp.oninput = upd; upd();
+    }
+    inp.focus();
+  };
+  $("askOpen").onclick = open;
+  if (askHist.length) open();
+}
+function renderAskLog() {
+  const log = $("askLog"); if (!log) return;
+  log.innerHTML = askHist.map((h, i) => `<p class="askq">Q. </p><p class="aska" id="aska${i}"></p>`).join("");
+  askHist.forEach((h, i) => { log.querySelectorAll(".askq")[i].textContent = "Q. " + h.q; $("aska" + i).textContent = h.a || "考えています…"; });
+}
+async function askInline(d, q) {
+  if (!q || !sampleFn) return;
+  if (askCtl) askCtl.abort();
+  const ctl = new AbortController(); askCtl = ctl;
+  const turns = [];
+  askHist.forEach((h, i) => { turns.push({role: "user", content: i ? h.q : askPrompt(d, h.q)}); if (h.a) turns.push({role: "assistant", content: h.a}); });
+  turns.push({role: "user", content: askHist.length ? q : askPrompt(d, q)});
+  const h = {q, a: ""}; askHist.push(h);
+  $("askIn").value = ""; renderAskLog();
+  const el = () => $("aska" + askHist.indexOf(h));
+  try {
+    const r = await sampleFn(askHist.length > 1 ? turns.filter(t => t.content) : turns[turns.length - 1].content, {signal: ctl.signal, cache: false, onText: ({text}) => { h.a = text; const x = el(); if (x) x.textContent = text; }});
+    h.a = r.text; const x = el(); if (x) x.textContent = r.text;
+  } catch (e) {
+    const msg = {not_granted: "Claudeへの質問が許可されていません。", sampling_disabled: "このアカウントではClaudeに質問できません。", rate_limited: "質問が多すぎます。少し待ってからもう一度どうぞ。", cancelled: ""}[e && e.code];
+    h.a = (e && e.text) || (msg === undefined ? "うまく答えられませんでした。もう一度試してください。" : msg);
+    if (e && (e.code === "not_granted" || e.code === "sampling_disabled")) sampleFn = null;
+    const x = el(); if (x) x.textContent = h.a;
+  }
+}
 function next() { pos++; shown = false; picked = null; renderBoard(); }
 function undoBack() {
   if (!last) return;
@@ -420,10 +492,10 @@ function renderBoard() {
       : '<button class="btn" id="show">答えを見る</button><button class="btn ghost" id="skip">とばす</button>'}</div>`;
   }
   b.innerHTML = `<div class="bmeta"><span><span class="tag">第${d.l}講 ${esc(LECS[d.l - 1])}</span> <span class="tag">${KN[kind(d)]}</span> <span class="tag">テキスト p.${PG[d.id]}</span></span><span>${pos + 1} / ${deck.length}　${hist}</span></div><div class="ckrow">${chkBtn(d.id)}</div>
-    <p class="q">${qHtml}</p>${body}
+    <p class="q">${qHtml}</p>${body}${(d.c ? picked !== null : shown) ? askHtml() : ""}
     <div class="bar"><i style="width:${(pos / deck.length * 100).toFixed(1)}%"></i></div>${undoHtml()}
     <div class="keys">キーボード：スペースで答え・次へ　O＝正解／X＝間違い（答えを見る前でもOK）　C＝チェック　4択は1〜4　Z＝前の問題に戻る</div>`;
-  bindUndo();
+  bindUndo(); bindAsk(d);
   if (d.c) {
     b.querySelectorAll(".choices button").forEach(x => x.onclick = () => choose(+x.dataset.i));
     if ($("nx")) $("nx").onclick = next;
@@ -434,6 +506,7 @@ function renderBoard() {
 function choose(i) { if (picked !== null) return; picked = i; mark(i === deck[pos].k); renderBoard(); }
 
 document.addEventListener("keydown", e => {
+  if (e.target.closest && e.target.closest("input,textarea")) return;
   if (e.target.closest && e.target.closest("button") && (e.key === " " || e.key === "Enter")) return;
   if ((e.key === "z" || e.key === "Z" || e.code === "KeyZ") && !e.metaKey && !e.ctrlKey && last && last.pos === pos - 1 && !(e.target.closest && e.target.closest("input,textarea"))) { e.preventDefault(); undoBack(); return; }
   if (e.metaKey || e.ctrlKey || e.altKey) return;
