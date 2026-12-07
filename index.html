@@ -387,7 +387,21 @@ function mark(ok) {
 }
 // ---- その場で質問（Claude） ----
 let sampleFn = null, askFor = null, askHist = [], askCtl = null;
-(async () => { try { const c = window.claude; if (c && c.use) sampleFn = await c.use("sample"); } catch (e) {} })();
+
+async function askGemini(input, opt) {
+  const messages = typeof input === "string" ? [{role: "user", content: input}] : input;
+  if (!navigator.onLine) throw {code: "x", text: "インターネットにつながっていないため質問できません。電波のあるところでもう一度どうぞ。"};
+  let r;
+  try { r = await fetch(SB_URL + "/functions/v1/seikei-ask", {method: "POST", headers: {"apikey": SB_KEY, "Content-Type": "application/json"}, body: JSON.stringify({messages}), signal: opt && opt.signal, cache: "no-store"}); }
+  catch (e) { if (e && e.name === "AbortError") throw {code: "cancelled"}; throw {code: "x", text: "通信できませんでした。電波を確認してもう一度どうぞ。"}; }
+  let j = {}; try { j = await r.json(); } catch (e) {}
+  if (r.ok && j.text) return {text: j.text};
+  if (r.status === 429 || j.error === "rate_limited") throw {code: "rate_limited"};
+  if (j.error === "no_key") throw {code: "x", text: "質問機能はまだ準備中です（AIの鍵が未登録）。"};
+  throw {code: "x", text: "うまく答えられませんでした。もう一度試してください。"};
+}
+sampleFn = askGemini;
+
 function askHtml() { return `<div class="ask" id="ask"><button class="asklink" id="askOpen">？ この問題について質問する</button></div>`; }
 function askContext(d) {
   const filled = d.b ? d.q.replace(/\{\{(.+?)\}\}/g, "【$1】") : d.q;
@@ -406,7 +420,7 @@ function bindAsk(d) {
     const inline = !!sampleFn;
     box.innerHTML = `<div class="askform"><textarea id="askIn" rows="2" placeholder="例：なぜインド洋なの？"></textarea>
       ${inline ? '<button class="askgo" id="askGo">質問する</button>' : '<a class="askgo" id="askGo" target="_blank" rel="noopener" href="#">Claudeで質問する ↗</a>'}</div>
-      <div id="askLog"></div><p class="asknote" id="askNote">${inline ? "Claudeが答えます（あなたのClaudeの利用枠を使います）。" : "Claudeが新しい画面で開き、問題と答えが入った状態で質問できます。"}</p>`;
+      <div id="askLog"></div><p class="asknote" id="askNote">${inline ? "AIが答えます（無料のGoogle Geminiを使用。ネット接続が必要です）。" : "Claudeが新しい画面で開き、問題と答えが入った状態で質問できます。"}</p>`;
     const inp = $("askIn"), go = $("askGo");
     renderAskLog();
     if (inline) {
