@@ -391,9 +391,12 @@ let sampleFn = null, askFor = null, askHist = [], askCtl = null;
 async function askGemini(input, opt) {
   const messages = typeof input === "string" ? [{role: "user", content: input}] : input;
   if (!navigator.onLine) throw {code: "x", text: "インターネットにつながっていないため質問できません。電波のあるところでもう一度どうぞ。"};
-  let r;
-  try { r = await fetch(SB_URL + "/functions/v1/seikei-ask", {method: "POST", headers: {"apikey": SB_KEY, "Content-Type": "application/json"}, body: JSON.stringify({messages}), signal: opt && opt.signal, cache: "no-store"}); }
-  catch (e) { if (e && e.name === "AbortError") throw {code: "cancelled"}; throw {code: "x", text: "通信できませんでした。電波を確認してもう一度どうぞ。"}; }
+  let r, timedOut = false;
+  const ctl = new AbortController(), tm = setTimeout(() => { timedOut = true; ctl.abort(); }, 60000);
+  if (opt && opt.signal) opt.signal.addEventListener("abort", () => ctl.abort());
+  try { r = await fetch(SB_URL + "/functions/v1/seikei-ask", {method: "POST", headers: {"apikey": SB_KEY, "Content-Type": "application/json"}, body: JSON.stringify({messages}), signal: ctl.signal, cache: "no-store"}); }
+  catch (e) { clearTimeout(tm); if (timedOut) throw {code: "x", text: "時間がかかりすぎたので止めました。もう一度試してください。"}; if (e && e.name === "AbortError") throw {code: "cancelled"}; throw {code: "x", text: "通信できませんでした。電波を確認してもう一度どうぞ。"}; }
+  clearTimeout(tm);
   let j = {}; try { j = await r.json(); } catch (e) {}
   if (r.ok && j.text) return {text: j.text};
   if (r.status === 429 || j.error === "rate_limited") throw {code: "rate_limited"};
